@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Spotify Desk Display</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; background:#121212; color:#fff; font-family:"Helvetica Neue", Helvetica, Arial, sans-serif; overflow:hidden; }
+  /* Blurred album-art backdrop, Spotify / CarPlay Now Playing style */
+  #bg { position:fixed; top:-10%; left:-10%; width:120%; height:120%; object-fit:cover; filter:blur(50px) brightness(0.5) saturate(1.3); -webkit-filter:blur(50px) brightness(0.5) saturate(1.3); z-index:0; }
+  #shade { position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.35); z-index:1; }
+  #app { position:relative; z-index:2; display:flex; height:100vh; align-items:center; padding:4vh 4vw; gap:3.5vw; }
+  #art { height:80vh; width:80vh; max-width:50vw; object-fit:cover; border-radius:10px; background:#282828; flex:none; box-shadow:0 2.5vh 6vh rgba(0,0,0,0.6); }
+  #right { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; height:100%; }
+  #title { font-size:5.6vh; font-weight:bold; letter-spacing:-0.02em; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #artist { font-size:3.8vh; color:rgba(255,255,255,0.65); margin-top:1.2vh; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #device { font-size:2.2vh; color:#1db954; margin-top:2vh; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #progwrap { margin-top:4.4vh; padding:1.2vh 0; cursor:pointer; }
+  #bar { height:0.9vh; background:rgba(255,255,255,0.3); border-radius:1vh; overflow:hidden; }
+  #fill { height:100%; width:0%; background:#fff; border-radius:1vh; }
+  #times { display:flex; justify-content:space-between; font-size:2.1vh; color:rgba(255,255,255,0.65); margin-top:0.6vh; }
+  #controls { display:flex; align-items:center; gap:3.6vw; margin-top:3.4vh; }
+  .cbtn { background:transparent; color:#fff; border:none; width:11vh; height:11vh; font-size:5vh; line-height:1; cursor:pointer; flex:none; }
+  .cbtn:active { color:#1db954; }
+  #playbtn { width:14.5vh; height:14.5vh; font-size:6vh; background:#fff; color:#000; border-radius:50%; box-shadow:0 1.5vh 4vh rgba(0,0,0,0.5); }
+  #playbtn:active { background:#1db954; color:#fff; }
+  #browsebtn { margin-left:auto; background:rgba(0,0,0,0.45); color:#fff; border:1px solid rgba(255,255,255,0.35); border-radius:6vh; width:auto; height:auto; padding:1.8vh 3vw; font-size:2.8vh; }
+  #controls2 { display:flex; align-items:center; gap:2vw; margin-top:3.4vh; flex-wrap:wrap; }
+  .pill { background:rgba(0,0,0,0.45); color:#fff; border:1px solid rgba(255,255,255,0.35); border-radius:5vh; padding:1.3vh 2.6vw; font-size:2.5vh; cursor:pointer; }
+  .pill.on { background:#1db954; border-color:#1db954; color:#fff; }
+  .pill:active { background:#1db954; }
+  #volwrap { display:none; align-items:center; gap:1.4vw; }
+  .volbtn { background:rgba(0,0,0,0.45); color:#fff; border:1px solid rgba(255,255,255,0.35); border-radius:50%; width:6.4vh; height:6.4vh; font-size:3.4vh; cursor:pointer; }
+  #vollabel { font-size:2.4vh; color:rgba(255,255,255,0.8); min-width:9vw; text-align:center; }
+  #msg { font-size:3.4vh; color:#b3b3b3; line-height:1.5; }
+  #startbtn { margin-top:4vh; background:#1db954; color:#fff; border:none; border-radius:6vh; padding:2.4vh 6vw; font-size:3.6vh; font-weight:bold; cursor:pointer; }
+  #connect { position:relative; z-index:2; display:none; height:100vh; flex-direction:column; align-items:center; justify-content:center; gap:4vh; padding:4vh; text-align:center; }
+  #connectbtn { background:#1db954; color:#fff; border:none; border-radius:6vh; padding:2.6vh 6vw; font-size:4vh; font-weight:bold; cursor:pointer; }
+  #connect p { color:#b3b3b3; font-size:2.6vh; max-width:80vw; line-height:1.5; }
+  /* Browse overlay, Spotify library style */
+  #browse { display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:#121212; flex-direction:column; padding:2.4vh 3vw; z-index:5; }
+  #browsetop { display:flex; gap:2vw; align-items:center; flex:none; }
+  .tabbtn { background:#2a2a2a; color:#fff; border:none; border-radius:5vh; padding:1.4vh 3vw; font-size:2.8vh; cursor:pointer; }
+  .tabbtn.on { background:#1db954; }
+  #closebtn { margin-left:auto; }
+  #devicestrip { display:none; align-items:center; gap:1.6vw; margin-top:2vh; flex:none; flex-wrap:wrap; }
+  #devicelabel { font-size:2.4vh; color:#b3b3b3; }
+  .devchip { background:#2a2a2a; color:#fff; border:2px solid #2a2a2a; border-radius:5vh; padding:1.1vh 2.6vw; font-size:2.5vh; cursor:pointer; }
+  .devchip.on { border-color:#1db954; color:#1db954; }
+  #searchrow { display:none; gap:2vw; margin-top:2vh; flex:none; }
+  #searchbox { flex:1; background:#242424; border:none; border-radius:5vh; color:#fff; font-size:3vh; padding:1.4vh 2.4vw; outline:none; }
+  #gobtn { background:#1db954; color:#fff; border:none; border-radius:5vh; padding:1.4vh 3.4vw; font-size:2.8vh; cursor:pointer; }
+  #list { flex:1; overflow-y:auto; margin-top:2vh; -webkit-overflow-scrolling:touch; }
+  .row { display:flex; align-items:center; gap:2.4vw; padding:1.4vh 1vw; border-radius:8px; cursor:pointer; }
+  .row:active { background:#282828; }
+  .row img { width:9vh; height:9vh; object-fit:cover; border-radius:6px; background:#282828; flex:none; }
+  .row .rt { font-size:3vh; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .ra { font-size:2.4vh; color:#b3b3b3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:0.4vh; }
+  .row .rtext { min-width:0; flex:1; }
+  .row .nowtag { color:#1db954; font-size:2.2vh; font-weight:bold; }
+  .qbtn { background:#2a2a2a; color:#fff; border:none; border-radius:5vh; padding:1.2vh 2.4vw; font-size:2.4vh; cursor:pointer; flex:none; }
+  .qbtn:active { background:#1db954; }
+  .playall { background:#1db954; color:#fff; border:none; border-radius:5vh; padding:1.6vh 4vw; font-size:2.8vh; font-weight:bold; cursor:pointer; margin:1vh 0 2vh 0; }
+  #browsemsg { color:#b3b3b3; font-size:2.8vh; padding:3vh 1vw; line-height:1.5; }
+  .listhead { font-size:3.4vh; font-weight:bold; padding:1vh 1vw 0 1vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+
+<img id="bg" alt="">
+<div id="shade"></div>
+
+<div id="connect">
+  <button id="connectbtn">Connect Spotify</button>
+  <p>Tap once to sign in with your Spotify account. You only have to do this once, the display stays connected after that.</p>
+</div>
+
+<div id="app" style="display:none">
+  <img id="art" alt="">
+  <div id="right">
+    <div id="title"></div>
+    <div id="artist"></div>
+    <div id="device"></div>
+    <div id="progwrap">
+      <div id="bar"><div id="fill"></div></div>
+      <div id="times"><span id="tpos">0:00</span><span id="tdur">-0:00</span></div>
+    </div>
+    <div id="controls">
+      <button class="cbtn" id="prevbtn">&#9198;</button>
+      <button class="cbtn" id="playbtn">&#9654;</button>
+      <button class="cbtn" id="nextbtn">&#9197;</button>
+      <button class="cbtn" id="browsebtn">Songs &amp; Playlists</button>
+    </div>
+    <div id="controls2">
+      <button class="pill" id="shufflebtn">Shuffle</button>
+      <button class="pill" id="repeatbtn">Repeat</button>
+      <span id="volwrap">
+        <button class="volbtn" id="voldown">&#8722;</button>
+        <span id="vollabel">Vol</span>
+        <button class="volbtn" id="volup">&#43;</button>
+      </span>
+      <button class="pill" id="queuebtn">Up Next</button>
+    </div>
+  </div>
+</div>
+
+<div id="app2" style="display:none; position:relative; z-index:2; height:100vh; align-items:center; justify-content:center; padding:4vh; text-align:center;">
+  <div>
+    <div id="msg"></div>
+    <button id="startbtn">Start Music</button>
+  </div>
+</div>
+
+<div id="browse">
+  <div id="browsetop">
+    <button class="tabbtn on" id="tabplaylists">My Playlists</button>
+    <button class="tabbtn" id="tabsearch">Search Songs</button>
+    <button class="tabbtn" id="tabqueue">Up Next</button>
+    <button class="tabbtn" id="closebtn">Close</button>
+  </div>
+  <div id="devicestrip"><span id="devicelabel">Plays on:</span><span id="devicechips"></span></div>
+  <div id="searchrow">
+    <input id="searchbox" type="text" placeholder="Type a song or artist name">
+    <button id="gobtn">Search</button>
+  </div>
+  <div id="list"></div>
+</div>
+
+<script>
+var CLIENT_ID = '32a1cb8a73474613bc45910e0294fd4a';
+var REDIRECT_URI = 'https://44345522.github.io/spotify-desk-display/';
+var SCOPES = 'user-read-currently-playing user-read-playback-state user-modify-playback-state playlist-read-private user-library-read';
+var API = 'https://api.spotify.com/v1/me/player';
+
+function $(id){ return document.getElementById(id); }
+function save(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function load(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function fmt(ms){ if(!ms && ms!==0) return '0:00'; var s=Math.floor(ms/1000); return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2); }
+function esc(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function b64url(buf){
+  var str = btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+  return str.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function makeVerifier(){
+  var chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+  var v=''; var arr=new Uint8Array(64); crypto.getRandomValues(arr);
+  for(var i=0;i<64;i++){ v+=chars[arr[i]%chars.length]; }
+  return v;
+}
+function startAuth(){
+  var verifier = makeVerifier();
+  save('sp_verifier', verifier);
+  var enc = new TextEncoder().encode(verifier);
+  crypto.subtle.digest('SHA-256', enc).then(function(hash){
+    var url = 'https://accounts.spotify.com/authorize?response_type=code'
+      + '&client_id=' + encodeURIComponent(CLIENT_ID)
+      + '&scope=' + encodeURIComponent(SCOPES)
+      + '&redirect_uri=' + encodeURIComponent(REDIRECT_URI)
+      + '&code_challenge_method=S256'
+      + '&code_challenge=' + b64url(hash);
+    window.location = url;
+  });
+}
+function tokenRequest(params, cb){
+  var body = Object.keys(params).map(function(k){ return encodeURIComponent(k)+'='+encodeURIComponent(params[k]); }).join('&');
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST','https://accounts.spotify.com/api/token',true);
+  xhr.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  xhr.onload = function(){
+    if(xhr.status===200){
+      var d = JSON.parse(xhr.responseText);
+      save('sp_access', d.access_token);
+      if(d.refresh_token) save('sp_refresh', d.refresh_token);
+      save('sp_expiry', String(Date.now() + (d.expires_in-60)*1000));
+      cb(true);
+    } else { cb(false); }
+  };
+  xhr.onerror = function(){ cb(false); };
+  xhr.send(body);
+}
+function exchangeCode(code){
+  tokenRequest({
+    grant_type:'authorization_code', code:code,
+    redirect_uri:REDIRECT_URI, client_id:CLIENT_ID,
+    code_verifier: load('sp_verifier') || ''
+  }, function(ok){
+    window.location = REDIRECT_URI;
+  });
+}
+function refresh(cb){
+  var rt = load('sp_refresh');
+  if(!rt){ cb(false); return; }
+  tokenRequest({ grant_type:'refresh_token', refresh_token:rt, client_id:CLIENT_ID }, cb);
+}
+function getToken(cb){
+  var at = load('sp_access');
+  var exp = parseInt(load('sp_expiry')||'0',10);
+  if(at && Date.now() < exp){ cb(at); return; }
+  refresh(function(ok){ cb(ok ? load('sp_access') : null); });
+}
+/* Generic Spotify API call. fullUrl is a complete api.spotify.com URL, body is an optional object sent as JSON. */
+function api(method, fullUrl, body, cb){
+  getToken(function(token){
+    if(!token){ showConnect(); return; }
+    var xhr = new XMLHttpRequest();
+    xhr.open(method, fullUrl, true);
+    xhr.setRequestHeader('Authorization','Bearer '+token);
+    var payload = null;
+    if(body){ xhr.setRequestHeader('Content-Type','application/json'); payload = JSON.stringify(body); }
+    xhr.onload = function(){
+      if(xhr.status===401){ refresh(function(ok){ if(ok){ api(method,fullUrl,body,cb); } else { showConnect(); } }); return; }
+      cb(xhr.status, xhr.responseText);
+    };
+    xhr.onerror = function(){ cb(0,''); };
+    xhr.send(payload);
+  });
+}
+
+var state = { playing:false, progress:0, duration:0, lastSync:0, itemId:null, hasActive:false,
+              shuffle:false, repeat:'off', volume:null, supportsVolume:false };
+var targetDevice = { id: load('sp_device_id') || '', name: load('sp_device_name') || '' };
+var deviceList = [];
+var currentPlaylist = null; /* {id, uri, name} while viewing one playlist's tracks */
+
+function showConnect(){ $('connect').style.display='flex'; $('app').style.display='none'; $('app2').style.display='none'; }
+function showMsg(t){ $('connect').style.display='none'; $('app').style.display='none'; $('app2').style.display='flex'; $('msg').innerHTML=t; }
+function showPlayer(){ $('connect').style.display='none'; $('app2').style.display='none'; $('app').style.display='flex'; }
+
+function poll(){
+  api('GET', API, null, function(status, text){
+    if(status===204){ state.hasActive=false; showMsg('Nothing is playing right now.<br>Tap Start Music to pick a playlist or song and start it from here.'); return; }
+    if(status!==200 || !text){ return; }
+    var d; try{ d=JSON.parse(text); }catch(e){ return; }
+    if(!d || !d.item){ state.hasActive=false; showMsg('Nothing is playing right now.<br>Tap Start Music to pick a playlist or song and start it from here.'); return; }
+    showPlayer();
+    state.hasActive = !!(d.device && d.device.is_active);
+    if(d.device){
+      targetDevice = { id:d.device.id, name:d.device.name }; save('sp_device_id', targetDevice.id); save('sp_device_name', targetDevice.name);
+      state.volume = (d.device.volume_percent!=null) ? d.device.volume_percent : null;
+      state.supportsVolume = !!d.device.supports_volume;
+    }
+    state.playing = !!d.is_playing;
+    state.shuffle = !!d.shuffle_state;
+    state.repeat = d.repeat_state || 'off';
+    state.progress = d.progress_ms||0;
+    state.duration = d.item.duration_ms||0;
+    state.lastSync = Date.now();
+    if(state.itemId !== d.item.id){
+      state.itemId = d.item.id;
+      $('title').textContent = d.item.name || '';
+      var names = [];
+      if(d.item.artists){ for(var i=0;i<d.item.artists.length;i++){ names.push(d.item.artists[i].name); } }
+      $('artist').textContent = names.join(', ');
+      if(d.item.album && d.item.album.images && d.item.album.images.length){
+        var imgs = d.item.album.images;
+        $('art').src = imgs[0].url;
+        $('bg').src = imgs[imgs.length-1].url;
+      }
+    }
+    $('device').textContent = (d.device && d.device.name) ? ('Playing on ' + d.device.name) : '';
+    $('playbtn').innerHTML = state.playing ? '&#10073;&#10073;' : '&#9654;';
+    $('shufflebtn').className = 'pill' + (state.shuffle ? ' on' : '');
+    $('repeatbtn').className = 'pill' + (state.repeat!=='off' ? ' on' : '');
+    $('repeatbtn').textContent = state.repeat==='track' ? 'Repeat 1' : 'Repeat';
+    if(state.supportsVolume && state.volume!=null){
+      $('volwrap').style.display='flex';
+      $('vollabel').textContent = 'Vol ' + state.volume + '%';
+    } else {
+      $('volwrap').style.display='none';
+    }
+  });
+}
+function tick(){
+  var p = state.progress;
+  if(state.playing){ p = state.progress + (Date.now()-state.lastSync); if(p>state.duration) p=state.duration; }
+  $('fill').style.width = state.duration ? (100*p/state.duration)+'%' : '0%';
+  $('tpos').textContent = fmt(p);
+  $('tdur').textContent = '-' + fmt(Math.max(0, state.duration - p));
+}
+
+/* ---------- Devices ---------- */
+function fetchDevices(cb){
+  api('GET', API+'/devices', null, function(status, text){
+    if(status!==200 || !text){ deviceList = []; renderDeviceChips(); if(cb) cb(); return; }
+    var d; try{ d=JSON.parse(text); }catch(e){ deviceList=[]; renderDeviceChips(); if(cb) cb(); return; }
+    deviceList = d.devices || [];
+    var active = null, saved = null, i;
+    for(i=0;i<deviceList.length;i++){
+      if(deviceList[i].is_active) active = deviceList[i];
+      if(targetDevice.id && deviceList[i].id===targetDevice.id) saved = deviceList[i];
+    }
+    if(active){ targetDevice = { id:active.id, name:active.name }; }
+    else if(saved){ targetDevice = { id:saved.id, name:saved.name }; }
+    else if(deviceList.length===1){ targetDevice = { id:deviceList[0].id, name:deviceList[0].name }; }
+    else if(deviceList.length===0){ targetDevice = { id:'', name:'' }; }
+    save('sp_device_id', targetDevice.id); save('sp_device_name', targetDevice.name);
+    renderDeviceChips();
+    if(cb) cb();
+  });
+}
+function renderDeviceChips(){
+  var strip = $('devicestrip');
+  if(!deviceList.length){
+    strip.style.display='flex';
+    $('devicechips').innerHTML = '<span style="color:#b3b3b3; font-size:2.4vh;">No Spotify devices found. Open Spotify on your phone or Mac once, then reopen this screen.</span>';
+    return;
+  }
+  strip.style.display='flex';
+  var html = '';
+  for(var i=0;i<deviceList.length;i++){
+    var dv = deviceList[i];
+    html += '<button class="devchip'+(dv.id===targetDevice.id?' on':'')+'" data-id="'+esc(dv.id)+'" data-name="'+esc(dv.name)+'">'+esc(dv.name)+'</button>';
+  }
+  $('devicechips').innerHTML = html;
+  var chips = $('devicechips').querySelectorAll('.devchip');
+  for(var k=0;k<chips.length;k++){
+    chips[k].onclick = function(){
+      targetDevice = { id:this.getAttribute('data-id'), name:this.getAttribute('data-name') };
+      save('sp_device_id', targetDevice.id); save('sp_device_name', targetDevice.name);
+      renderDeviceChips();
+    };
+  }
+}
+
+/* ---------- Playback helpers ---------- */
+function playBody(body){
+  var url = API+'/play';
+  if(!state.hasActive && targetDevice.id){ url += '?device_id=' + encodeURIComponent(targetDevice.id); }
+  api('PUT', url, body, function(status){
+    if(status===404){
+      fetchDevices(function(){
+        if(!targetDevice.id){
+          $('browse').style.display='flex';
+          $('list').innerHTML = '<div id="browsemsg">No device is ready to play. Open Spotify on your phone or Mac, pick where it should play above, then tap your pick again.</div>';
+        } else {
+          api('PUT', API+'/play?device_id=' + encodeURIComponent(targetDevice.id), body, function(){ closeBrowse(); setTimeout(poll, 800); });
+        }
+      });
+      return;
+    }
+    closeBrowse();
+    setTimeout(poll, 600);
+  });
+}
+function addToQueue(uri, btn){
+  var url = API+'/queue?uri=' + encodeURIComponent(uri);
+  if(targetDevice.id){ url += '&device_id=' + encodeURIComponent(targetDevice.id); }
+  api('POST', url, null, function(status){
+    if(btn){ var old = btn.textContent; btn.textContent = (status===200||status===204) ? 'Added' : 'Failed'; setTimeout(function(){ btn.textContent = old; }, 1200); }
+  });
+}
+
+/* ---------- Browse: playlists, tracks, search, queue ---------- */
+function trackRowHtml(it, mode, idx){
+  var img = '';
+  if(it.album && it.album.images && it.album.images.length) img = it.album.images[it.album.images.length-1].url;
+  var names=[]; if(it.artists){ for(var j=0;j<it.artists.length;j++){ names.push(it.artists[j].name); } }
+  return '<div class="row" data-mode="'+mode+'" data-uri="'+esc(it.uri)+'" data-idx="'+idx+'">'
+    + (img ? '<img src="'+esc(img)+'">' : '<img>')
+    + '<div class="rtext"><div class="rt">'+esc(it.name||'')+'</div><div class="ra">'+esc(names.join(', '))+'</div></div>'
+    + '<button class="qbtn" data-q="'+esc(it.uri)+'">+ Queue</button></div>';
+}
+function bindRows(mode){
+  var rows = $('list').querySelectorAll('.row');
+  for(var k=0;k<rows.length;k++){
+    rows[k].onclick = function(e){
+      if(e.target && e.target.className==='qbtn') return;
+      var u = this.getAttribute('data-uri');
+      var m = this.getAttribute('data-mode');
+      if(m==='search'){ playBody({ uris:[u] }); }
+      else if(m==='playlisttrack' && currentPlaylist){ playBody({ context_uri: currentPlaylist.uri, offset:{ uri:u } }); }
+    };
+  }
+  var qs = $('list').querySelectorAll('.qbtn');
+  for(var q=0;q<qs.length;q++){
+    qs[q].onclick = function(e){
+      if(e.stopPropagation) e.stopPropagation();
+      addToQueue(this.getAttribute('data-q'), this);
+    };
+  }
+}
+function loadPlaylists(){
+  currentPlaylist = null;
+  $('list').innerHTML = '<div id="browsemsg">Loading your playlists...</div>';
+  api('GET','https://api.spotify.com/v1/me/playlists?limit=50', null, function(status, text){
+    if(status!==200 || !text){ $('list').innerHTML = '<div id="browsemsg">Could not load playlists. Try closing and reopening this screen.</div>'; return; }
+    var d; try{ d=JSON.parse(text); }catch(e){ return; }
+    var items = d.items||[];
+    var html = '';
+    for(var i=0;i<items.length;i++){
+      var it = items[i];
+      var img = (it.images && it.images.length) ? it.images[0].url : '';
+      var sub = (it.tracks && it.tracks.total!=null) ? (it.tracks.total+' songs') : '';
+      html += '<div class="row" data-plid="'+esc(it.id)+'" data-pluri="'+esc(it.uri)+'" data-plname="'+esc(it.name||'')+'">'
+        + (img ? '<img src="'+esc(img)+'">' : '<img>')
+        + '<div class="rtext"><div class="rt">'+esc(it.name||'')+'</div><div class="ra">'+esc(sub)+'</div></div></div>';
+    }
+    $('list').innerHTML = html || '<div id="browsemsg">No playlists found.</div>';
+    var rows = $('list').querySelectorAll('.row');
+    for(var k=0;k<rows.length;k++){
+      rows[k].onclick = function(){
+        openPlaylist(this.getAttribute('data-plid'), this.getAttribute('data-pluri'), this.getAttribute('data-plname'));
+      };
+    }
+  });
+}
+function openPlaylist(id, uri, name){
+  currentPlaylist = { id:id, uri:uri, name:name };
+  $('list').innerHTML = '<div id="browsemsg">Loading songs...</div>';
+  api('GET','https://api.spotify.com/v1/playlists/'+encodeURIComponent(id)+'/tracks?limit=100', null, function(status, text){
+    if(status!==200 || !text){
+      $('list').innerHTML = '<div class="listhead">'+esc(name)+'</div>'
+        + '<div id="browsemsg">Spotify would not hand over this playlist\'s song list. That happens with Spotify-made playlists (Discover Weekly, the genre mixes) on a brand-new app like this one. You can still play the whole thing:</div>'
+        + '<button class="playall" id="playallbtn">&#9654; Play</button>';
+      $('playallbtn').onclick = function(){ playBody({ context_uri: uri }); };
+      return;
+    }
+    var d; try{ d=JSON.parse(text); }catch(e){ return; }
+    var items = d.items||[];
+    var html = '<div class="listhead">'+esc(name)+'</div>'
+      + '<button class="playall" id="playallbtn">&#9654; Play</button>';
+    for(var i=0;i<items.length;i++){
+      if(items[i].track){ html += trackRowHtml(items[i].track, 'playlisttrack', i); }
+    }
+    $('list').innerHTML = html;
+    $('playallbtn').onclick = function(){ playBody({ context_uri: uri }); };
+    bindRows('playlisttrack');
+  });
+}
+function doSearch(){
+  var q = $('searchbox').value.replace(/^\s+|\s+$/g,'');
+  if(!q) return;
+  $('list').innerHTML = '<div id="browsemsg">Searching...</div>';
+  api('GET','https://api.spotify.com/v1/search?type=track&limit=25&q='+encodeURIComponent(q), null, function(status, text){
+    if(status!==200 || !text){ $('list').innerHTML = '<div id="browsemsg">Search failed. Try again.</div>'; return; }
+    var d; try{ d=JSON.parse(text); }catch(e){ return; }
+    var items = (d.tracks && d.tracks.items)||[];
+    var html = '';
+    for(var i=0;i<items.length;i++){ html += trackRowHtml(items[i], 'search', i); }
+    $('list').innerHTML = html || '<div id="browsemsg">Nothing found.</div>';
+    bindRows('search');
+  });
+}
+function loadQueue(){
+  $('list').innerHTML = '<div id="browsemsg">Loading what is up next...</div>';
+  api('GET', API+'/queue', null, function(status, text){
+    if(status!==200 || !text){ $('list').innerHTML = '<div id="browsemsg">Could not load the queue.</div>'; return; }
+    var d; try{ d=JSON.parse(text); }catch(e){ return; }
+    var html = '';
+    if(d.currently_playing){
+      var cp = d.currently_playing;
+      var cimg = (cp.album && cp.album.images && cp.album.images.length) ? cp.album.images[cp.album.images.length-1].url : '';
+      var cnames=[]; if(cp.artists){ for(var j=0;j<cp.artists.length;j++){ cnames.push(cp.artists[j].name); } }
+      html += '<div class="listhead">Now Playing</div>'
+        + '<div class="row">' + (cimg ? '<img src="'+esc(cimg)+'">' : '<img>')
+        + '<div class="rtext"><div class="rt">'+esc(cp.name||'')+'</div><div class="ra">'+esc(cnames.join(', '))+'</div></div>'
+        + '<span class="nowtag">PLAYING</span></div>';
+    }
+    var q = d.queue||[];
+    if(q.length){ html += '<div class="listhead">Up Next</div>'; }
+    for(var i=0;i<q.length;i++){
+      var it = q[i];
+      var img = (it.album && it.album.images && it.album.images.length) ? it.album.images[it.album.images.length-1].url : '';
+      var names=[]; if(it.artists){ for(var j2=0;j2<it.artists.length;j2++){ names.push(it.artists[j2].name); } }
+      html += '<div class="row">' + (img ? '<img src="'+esc(img)+'">' : '<img>')
+        + '<div class="rtext"><div class="rt">'+esc(it.name||'')+'</div><div class="ra">'+esc(names.join(', '))+'</div></div></div>';
+    }
+    $('list').innerHTML = html || '<div id="browsemsg">Nothing in the queue.</div>';
+  });
+}
+function openBrowse(tab){
+  $('browse').style.display='flex';
+  fetchDevices(null);
+  setTab(tab || 'playlists');
+}
+function closeBrowse(){ $('browse').style.display='none'; }
+function setTab(which){
+  $('tabplaylists').className='tabbtn' + (which==='playlists' ? ' on' : '');
+  $('tabsearch').className='tabbtn' + (which==='search' ? ' on' : '');
+  $('tabqueue').className='tabbtn' + (which==='queue' ? ' on' : '');
+  $('searchrow').style.display = (which==='search') ? 'flex' : 'none';
+  if(which==='playlists'){ loadPlaylists(); }
+  else if(which==='queue'){ currentPlaylist = null; loadQueue(); }
+  else {
+    currentPlaylist = null;
+    $('list').innerHTML = '<div id="browsemsg">Type a song or artist name above and tap Search.<br>Tap a result to play it now, or tap + Queue to line it up next.</div>';
+    $('searchbox').focus();
+  }
+}
+
+$('connectbtn').onclick = startAuth;
+$('startbtn').onclick = function(){ openBrowse('playlists'); };
+$('playbtn').onclick = function(){ api('PUT', API + (state.playing ? '/pause' : '/play'), null, function(){ setTimeout(poll, 400); }); };
+$('nextbtn').onclick = function(){ api('POST', API+'/next', null, function(){ setTimeout(poll, 400); }); };
+$('prevbtn').onclick = function(){ api('POST', API+'/previous', null, function(){ setTimeout(poll, 400); }); };
+$('shufflebtn').onclick = function(){ api('PUT', API+'/shuffle?state=' + (state.shuffle ? 'false' : 'true'), null, function(){ setTimeout(poll, 400); }); };
+$('repeatbtn').onclick = function(){
+  var next = state.repeat==='off' ? 'context' : (state.repeat==='context' ? 'track' : 'off');
+  api('PUT', API+'/repeat?state=' + next, null, function(){ setTimeout(poll, 400); });
+};
+function changeVol(delta){
+  if(state.volume==null) return;
+  var v = state.volume + delta; if(v<0) v=0; if(v>100) v=100;
+  state.volume = v; $('vollabel').textContent = 'Vol ' + v + '%';
+  api('PUT', API+'/volume?volume_percent=' + v, null, function(){ setTimeout(poll, 600); });
+}
+$('voldown').onclick = function(){ changeVol(-10); };
+$('volup').onclick = function(){ changeVol(10); };
+$('queuebtn').onclick = function(){ openBrowse('queue'); };
+$('progwrap').onclick = function(e){
+  if(!state.duration) return;
+  var r = $('bar').getBoundingClientRect();
+  var frac = (e.clientX - r.left) / r.width;
+  if(frac<0) frac=0; if(frac>1) frac=1;
+  var pos = Math.floor(frac * state.duration);
+  api('PUT', API+'/seek?position_ms=' + pos, null, function(){ setTimeout(poll, 300); });
+};
+$('browsebtn').onclick = function(){ openBrowse('playlists'); };
+$('closebtn').onclick = closeBrowse;
+$('tabplaylists').onclick = function(){ setTab('playlists'); };
+$('tabsearch').onclick = function(){ setTab('search'); };
+$('tabqueue').onclick = function(){ setTab('queue'); };
+$('gobtn').onclick = doSearch;
+$('searchbox').onkeydown = function(e){ if(e.keyCode===13){ doSearch(); } };
+
+(function init(){
+  var qs = window.location.search;
+  if(qs && qs.indexOf('code=')>=0){
+    var m = qs.match(/[?&]code=([^&]+)/);
+    if(m){ exchangeCode(decodeURIComponent(m[1])); return; }
+  }
+  if(load('sp_access') || load('sp_refresh')){
+    showPlayer();
+    poll();
+    setInterval(poll, 3000);
+    setInterval(tick, 500);
+  } else {
+    showConnect();
+  }
+})();
+</script>
+</body>
+</html>
